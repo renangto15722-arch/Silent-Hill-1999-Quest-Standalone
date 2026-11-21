@@ -876,6 +876,9 @@ int VrTracking_HideCutsceneBars(void)
 /* Cinema / floating screen size and distance (meters), for vr_openvr.c. */
 float VrTracking_GetScreenWidth(void)    { return g_PcConfig.vrScreenWidth; }
 float VrTracking_GetScreenDistance(void) { return g_PcConfig.vrScreenDistance; }
+float VrTracking_GetScreenHeight(void)   { return g_PcConfig.vrScreenHeight; }
+int   VrTracking_GetScreenFollow(void)   { return g_PcConfig.vrScreenFollow; }
+float VrTracking_GetScreenFollowS(void)  { return g_PcConfig.vrScreenFollowS; }
 
 void VrTracking_SetScreenWidth(float m)
 {

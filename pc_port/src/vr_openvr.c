@@ -346,6 +346,7 @@ static void VrOvr_SetSharedOverlayTexture(void);
 
 static int   s_usePoses = 0;   /* SH1VR_OPENVR_POSES=1 */
 static int   s_havePose = 0;
+static HmdMatrix34_t s_hmdM;   /* last HMD pose, standing space */
 static float s_pos[3]   = {0, 0, 0};
 static float s_rot[3]   = {0, 0, 0}; /* pitch, yaw, roll */
 
@@ -459,15 +460,138 @@ static void VrOvr_TryInit(void)
  * Width and distance come from config (vr_screen_width 1.6 m and
  * vr_screen_distance 2 m = ~44 deg wide; the old fixed 2.5 m was ~64 deg).
  * Height follows the image aspect, so nothing is stretched. */
-#define VR_SCREEN_HEIGHT_M 1.1f
+/* centre height = vr_screen_height (Screen_Height_m, default 1.1 m) */
+
+/* SCREEN FOLLOW (vr_screen_follow): instead of standing fixed in front of
+ * the play-space origin, the screen glides HORIZONTALLY to where the
+ * headset looks. The followed heading and head floor position ease toward
+ * the live ones with time constant vr_screen_follow_s, so quick glances
+ * barely move it and a real turn brings it along smoothly. Never vertical:
+ * the centre stays at vr_screen_height, upright, facing the head. */
+static void VrOvr_ScreenPlace(void);
+static int   s_flwOn   = 0;   /* follow pose valid */
+static float s_flwDir[3];     /* eased look direction (unit) */
+static float s_flwPos[3];     /* eased head position */
+static Uint64 s_flwLastTick = 0;
+
+static void FlwHeadLook(float dir[3], float pos[3])
+{
+    float len;
+    /* heading only: look direction flattened onto the floor; looking
+     * straight up/down falls back to the head's up vector (chin side) */
+    dir[0] = -s_hmdM.m[0][2];
+    dir[1] = 0.0f;
+    dir[2] = -s_hmdM.m[2][2];
+    len = sqrtf(dir[0] * dir[0] + dir[2] * dir[2]);
+    if (len < 0.2f)
+    {
+        float ux = s_hmdM.m[0][1], uz = s_hmdM.m[2][1];
+        float sg = (s_hmdM.m[1][2] < 0.0f) ? 1.0f : -1.0f; /* looking down: up vec points forward */
+        dir[0] = ux * sg; dir[2] = uz * sg;
+        len = sqrtf(dir[0] * dir[0] + dir[2] * dir[2]);
+        if (len < 1e-4f) { dir[0] = 0.0f; dir[2] = -1.0f; len = 1.0f; }
+    }
+    dir[0] /= len; dir[2] /= len;
+    pos[0] = s_hmdM.m[0][3];
+    pos[1] = 0.0f;   /* height comes from vr_screen_height */
+    pos[2] = s_hmdM.m[2][3];
+}
+
+/* screen matrix: centred dist along dir from pos, +z facing the head, upright */
+static void FlwScreenMatrix(HmdMatrix34_t* m, float dist)
+{
+    extern float VrTracking_GetScreenHeight(void);
+    float z[3], x[3], y[3], l;
+    z[0] = -s_flwDir[0]; z[1] = -s_flwDir[1]; z[2] = -s_flwDir[2];
+    /* x = up cross z */
+    x[0] = z[2]; x[1] = 0.0f; x[2] = -z[0];
+    l = sqrtf(x[0] * x[0] + x[2] * x[2]);
+    if (l < 1e-4f) { x[0] = 1.0f; x[2] = 0.0f; l = 1.0f; }
+    x[0] /= l; x[2] /= l;
+    /* y = z cross x */
+    y[0] = z[1] * x[2] - z[2] * x[1];
+    y[1] = z[2] * x[0] - z[0] * x[2];
+    y[2] = z[0] * x[1] - z[1] * x[0];
+
+    m->m[0][0] = x[0]; m->m[0][1] = y[0]; m->m[0][2] = z[0];
+    m->m[1][0] = x[1]; m->m[1][1] = y[1]; m->m[1][2] = z[1];
+    m->m[2][0] = x[2]; m->m[2][1] = y[2]; m->m[2][2] = z[2];
+    m->m[0][3] = s_flwPos[0] + s_flwDir[0] * dist;
+    m->m[1][3] = VrTracking_GetScreenHeight();
+    m->m[2][3] = s_flwPos[2] + s_flwDir[2] * dist;
+}
+
+/* once per frame (main + FMV hooks) */
+static void VrOvr_ScreenFollowTick(void)
+{
+    extern int   VrTracking_GetScreenFollow(void);
+    extern float VrTracking_GetScreenFollowS(void);
+    extern float VrTracking_GetScreenDistance(void);
+    static int wasOn = 0;
+    int on = VrTracking_GetScreenFollow();
+    Uint64 now = SDL_GetPerformanceCounter();
+    float dt = s_flwLastTick ? (float)((double)(now - s_flwLastTick) / (double)SDL_GetPerformanceFrequency()) : 0.0f;
+    s_flwLastTick = now;
+    if (dt > 0.1f) dt = 0.1f;   /* after a load hitch: no jump */
+
+    if (!s_vrReady || s_screen == 0) return;
+    if (!on)
+    {
+        if (wasOn) { wasOn = 0; s_flwOn = 0; VrOvr_ScreenPlace(); }   /* back to the fixed spot */
+        return;
+    }
+    wasOn = 1;
+    if (!s_havePose) return;
+
+    {
+        float dir[3], pos[3], a, tau = VrTracking_GetScreenFollowS(), l;
+        HmdMatrix34_t m;
+        int i;
+        FlwHeadLook(dir, pos);
+        if (!s_flwOn || !s_screenVisible)
+        {
+            /* hidden screen: keep it where you look, so it opens in front */
+            for (i = 0; i < 3; i++) { s_flwDir[i] = dir[i]; s_flwPos[i] = pos[i]; }
+            s_flwOn = 1;
+        }
+        else
+        {
+            a = 1.0f - expf(-dt / (tau > 0.05f ? tau : 0.05f));
+            for (i = 0; i < 3; i++)
+            {
+                s_flwDir[i] += (dir[i] - s_flwDir[i]) * a;
+                s_flwPos[i] += (pos[i] - s_flwPos[i]) * a;
+            }
+            s_flwDir[1] = 0.0f;
+            l = sqrtf(s_flwDir[0] * s_flwDir[0] + s_flwDir[2] * s_flwDir[2]);
+            if (l < 1e-3f) { for (i = 0; i < 3; i++) s_flwDir[i] = dir[i]; }
+            else           { for (i = 0; i < 3; i++) s_flwDir[i] /= l; }
+        }
+        FlwScreenMatrix(&m, VrTracking_GetScreenDistance());
+        s_ovl->SetOverlayTransformAbsolute(
+            s_screen, ETrackingUniverseOrigin_TrackingUniverseStanding, &m);
+    }
+}
 
 static void VrOvr_ScreenPlace(void)
 {
+    extern float VrTracking_GetScreenHeight(void);
     extern float VrTracking_GetScreenWidth(void);
     extern float VrTracking_GetScreenDistance(void);
 
     if (!s_vrReady || s_screen == 0) return;
     s_screenWidth = VrTracking_GetScreenWidth();
+
+    if (s_flwOn)
+    {
+        /* following: the per-frame tick owns the pose; only the size here */
+        HmdMatrix34_t fm;
+        FlwScreenMatrix(&fm, VrTracking_GetScreenDistance());
+        s_ovl->SetOverlayTransformAbsolute(
+            s_screen, ETrackingUniverseOrigin_TrackingUniverseStanding, &fm);
+        s_ovl->SetOverlayWidthInMeters(s_screen, s_screenWidth);
+        return;
+    }
 
     /* 16:9-ish plane in front of the standing origin */
     HmdMatrix34_t m;
@@ -476,13 +600,13 @@ static void VrOvr_ScreenPlace(void)
     m.m[1][1] = 1.0f;
     m.m[2][2] = 1.0f;
     m.m[0][3] = 0.0f;
-    m.m[1][3] = VR_SCREEN_HEIGHT_M;
+    m.m[1][3] = VrTracking_GetScreenHeight();
     m.m[2][3] = -VrTracking_GetScreenDistance();
 
     VrOvr_Log("[VR-SCREEN] width %.2f m at %.2f m = %.1f deg wide, centre %.2f m high\n",
               (double)s_screenWidth, (double)-m.m[2][3],
               2.0 * atan((double)s_screenWidth * 0.5 / (double)-m.m[2][3]) * 57.29578,
-              (double)VR_SCREEN_HEIGHT_M);
+              (double)m.m[1][3]);
 
     s_ovl->SetOverlayTransformAbsolute(
         s_screen, ETrackingUniverseOrigin_TrackingUniverseStanding, &m);
@@ -1237,6 +1361,7 @@ static void VrOvr_PollPose(void)
 
     const HmdMatrix34_t* m = &poses[0].mDeviceToAbsoluteTracking;
 
+    s_hmdM = *m;   /* screen follow (VrOvr_ScreenFollowTick) */
     s_pos[0] = m->m[0][3];
     s_pos[1] = m->m[1][3];
     s_pos[2] = m->m[2][3];
@@ -1616,15 +1741,20 @@ void VrOvr_EndFrame(void)
     {
         extern float VrTracking_GetScreenWidth(void);
         extern float VrTracking_GetScreenDistance(void);
-        static float appliedW = -1.0f, appliedD = -1.0f;
+        extern float VrTracking_GetScreenHeight(void);
+        static float appliedW = -1.0f, appliedD = -1.0f, appliedH = -1.0f;
         float w = VrTracking_GetScreenWidth(), d = VrTracking_GetScreenDistance();
-        if (s_screen != 0 && (w != appliedW || d != appliedD))
+        float hgt = VrTracking_GetScreenHeight();
+        if (s_screen != 0 && (w != appliedW || d != appliedD || hgt != appliedH))
         {
             appliedW = w;
             appliedD = d;
+            appliedH = hgt;
             VrOvr_ScreenPlace();
         }
     }
+
+    VrOvr_ScreenFollowTick();          /* vr_screen_follow */
 
     if (s_stereoMode == VR_STEREO_SCREEN)
     {
@@ -1689,6 +1819,7 @@ static void VrOvr_EndFrameFmvBody(void)
     }
 
     VrOvr_PushSummitParams();   /* keep PsyX stereo state in sync during FMV */
+    VrOvr_ScreenFollowTick();   /* vr_screen_follow */
 
     /* Item 8: LIVE MODE CYCLING DURING PLAYBACK. The FMV player runs its
      * own present loop; if it doesn't pump SDL events, keyboard state

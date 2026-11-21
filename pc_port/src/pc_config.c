@@ -209,6 +209,9 @@ s_PcConfig g_PcConfig = {
     .vrFlattenPitch      = 1,
     .vrScreenWidth       = 1.6f,   /* ~44 deg wide at 2 m */
     .vrScreenDistance    = 2.0f,
+    .vrScreenHeight      = 1.1f,   /* centre height, seated */
+    .vrScreenFollow      = 0,      /* cinema screen fixed in the room */
+    .vrScreenFollowS     = 0.5f,   /* follow lag (s) */
     .vrFovRollCover      = 10.0f,
     .vrSnapTurn          = 0,      /* smooth turning */
     .vrUiScreenSize      = 100.0f, /* 60 deg wide 2D interface panel */
@@ -1379,6 +1382,20 @@ void PcConfig_Load(const char* path)
         {
             float v = (float)atof(value);
             g_PcConfig.vrScreenDistance = (v < 0.5f) ? 0.5f : (v > 10.0f) ? 10.0f : v;
+        }
+        else if (strcmp(key, "vr_screen_height") == 0)
+        {
+            float v = (float)atof(value);
+            g_PcConfig.vrScreenHeight = (v < 0.3f) ? 0.3f : (v > 2.5f) ? 2.5f : v;
+        }
+        else if (strcmp(key, "vr_screen_follow") == 0)
+        {
+            g_PcConfig.vrScreenFollow = (atoi(value) != 0);
+        }
+        else if (strcmp(key, "vr_screen_follow_s") == 0)
+        {
+            float v = (float)atof(value);
+            g_PcConfig.vrScreenFollowS = (v < 0.1f) ? 0.1f : (v > 2.0f) ? 2.0f : v;
         }
         else if (strcmp(key, "vr_fov_roll_cover") == 0)
         {
