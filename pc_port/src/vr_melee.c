@@ -172,11 +172,24 @@ int VrMelee_BlocksGameHit(s32 weaponAttack)
     return MeleeOf((u8)g_SavegamePtr->equippedWeapon) != NULL && VrInteract_WeaponLive();
 }
 
+/* knocked to the floor (the flag the game's stomp/kick looks for,
+ * player_control.c func_8007F95C): many enemies shrink or switch off their
+ * collision while down, so the swing gets a volume of its own (CylOf) */
+static int Knocked(const s_SubCharacter* c)
+{
+    return (c->flags & CharaFlag_Unk2) && c->health > Q12(0.0f);
+}
+
 static int Hittable(const s_SubCharacter* c)
 {
-    return c->model.charaId != Chara_None && c->health >= Q12(0.0f) && c->collision.state &&
-           !Pc_Pick_IsNoCollide(c);
+    return c->model.charaId != Chara_None && c->health >= Q12(0.0f) &&
+           (c->collision.state || Knocked(c)) && !Pc_Pick_IsNoCollide(c);
 }
+
+/* knocked enemy: a flat cylinder lying on the floor around it */
+#define VR_DOWN_RADIUS Q12(0.70f)
+#define VR_DOWN_TOP    Q12(0.60f)   /* above the floor */
+#define VR_DOWN_BELOW  Q12(0.15f)   /* below it (floor slope, model sunk in) */
 
 /* The enemy's collision cylinder (the one func_8008BF84 tests the game's
  * melee against): centre x/z, radius, bottom/top y, world Q12. */
@@ -192,6 +205,17 @@ static void CylOf(const s_SubCharacter* c, Cyl* o)
     o->y1 = (float)(c->position.vy + ((top < bot) ? bot : top));
     o->x  = (float)(c->position.vx + c->collision.shapeOffsets.box.vx);
     o->z  = (float)(c->position.vz + c->collision.shapeOffsets.box.vz);
+    if (Knocked(c))
+    {
+        /* union with the floor volume (PSX y grows downward); a collision
+         * switched off reads as 0 size and leaves just the floor volume */
+        const float fy0 = (float)(c->position.vy - VR_DOWN_TOP);
+        const float fy1 = (float)(c->position.vy + VR_DOWN_BELOW);
+        if (!c->collision.state || o->y1 - o->y0 < 1.0f) { o->y0 = fy0; o->y1 = fy1; o->r = 0.0f; }
+        if (fy0 < o->y0) o->y0 = fy0;
+        if (fy1 > o->y1) o->y1 = fy1;
+        if (o->r < (float)VR_DOWN_RADIUS) o->r = (float)VR_DOWN_RADIUS;
+    }
 }
 
 /* a sphere (world Q12 centre, radius) touches the cylinder */
@@ -483,6 +507,15 @@ void VrMelee_Update(void)
         if (!hit)
             continue;
         inside[i] = 1;
+        if (Knocked(t))
+        {
+            /* keep the contact just above the floor, or the wall/floor ray
+             * check (Reachable) sees the ground in the way */
+            const float floorY = (float)(t->position.vy - Q12(0.05f));
+            if (at[1] > floorY) at[1] = floorY;
+            if (!s_latched[i])
+                VrOvr_Log("[VR-MELEE] contact with knocked chara %d (floor volume)\n", (int)t->model.charaId);
+        }
 
         for (k = 0; k < 3; k++) dir[k] = kbW[k];
         if (dir[0] == 0.0f && dir[1] == 0.0f && dir[2] == 0.0f)

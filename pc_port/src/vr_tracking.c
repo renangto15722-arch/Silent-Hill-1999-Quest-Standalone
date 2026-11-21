@@ -1197,6 +1197,21 @@ void VrApplyHeadOffset(MATRIX* camMat)
     /* camera positional offset. Head_Lock (IK body) keeps the eye inside
      * Harry's head during play: leaning or ducking for real no longer moves
      * the view away from the body. */
+    {
+        /* [VR-CROUCH] diag: while the head is 25+ cm under the origin, every
+         * 2 s: how far it went down and whether the view follows (applied) */
+        static Uint32 s_crouchLogMs = 0;
+        const float cdy = s_headPos[1] - s_origin[1];
+        const Uint32 cms = SDL_GetTicks();
+        if (cdy < -0.25f && cms - s_crouchLogMs > 2000)
+        {
+            extern void VrOvr_Log(const char* fmt, ...);
+            s_crouchLogMs = cms;
+            VrOvr_Log("[VR-CROUCH] head %.2f m, origin %.2f m (dy %.2f) stereo %d positional %d headlock %d cutscene %d\n",
+                      (double)s_headPos[1], (double)s_origin[1], (double)cdy, (int)s_gpuStereo,
+                      g_PcConfig.vrPositional, g_PcConfig.vrHeadLock, (int)VrCutsceneActive());
+        }
+    }
     if (s_gpuStereo && g_PcConfig.vrPositional &&
         !(g_PcConfig.vrHeadLock && VrTracking_HeadCamActive() && !VrCutsceneActive()) &&
         (g_PcConfig.vrTrackCutscenes || !VrCutsceneActive()))
