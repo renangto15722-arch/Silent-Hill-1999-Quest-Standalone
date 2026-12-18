@@ -362,9 +362,8 @@ typedef struct {
     /* --- VR head tracking (pc_port/src/vr_tracking.c) --- */
     int   vrEnabled;        /* master VR tracking switch (config key: vr_enabled) */
     int   vrPositional;     /* 0 = 3DOF (rotation only) (config key: vr_positional) */
-    int   vrRoomscale;      /* roomscale walking in Classic/FPS (config key: vr_roomscale) */
+    int   vrRoomscale;      /* real steps walk Harry, with collision and an edge limit (config key: vr_roomscale) */
     float vrScale;          /* World_Scale: >1 = the world looks bigger, 0.5..2.0 (config key: vr_scale) */
-    float vrRoomscaleScale; /* roomscale step amplification 0.25..4.0 (config key: vr_roomscale_scale) */
     int   vrTrackCutscenes; /* positional tracking during cutscenes (config key: vr_track_cutscenes) */
     float vrStereoDepth;    /* stereo half-IPD in meters, 0.005..0.15 (config key: vr_stereo_depth) */
     float vrStereoConv;     /* stereo convergence in pixels, -100..100 (config key: vr_stereo_convergence) */
@@ -379,6 +378,9 @@ typedef struct {
     int vrFlattenPitch;     /* Full VR: rebuild game camera yaw-only; vertical look = head only (vr_flatten_pitch) */
     float vrScreenWidth;    /* cinema/floating screen width in meters, 0.5..8 (vr_screen_width) */
     float vrScreenDistance; /* cinema/floating screen distance in meters, 0.5..10 (vr_screen_distance) */
+    float vrScreenHeight;   /* cinema/floating screen centre height above the floor in meters, 0.3..2.5 (vr_screen_height) */
+    int   vrScreenFollow;   /* cinema/floating screen follows where the headset looks, smoothly (vr_screen_follow; vr_openvr.c) */
+    float vrScreenFollowS;  /* follow lag in seconds (time constant), 0.1..2 (vr_screen_follow_s) */
     float vrFovRollCover;   /* Full VR: head roll (deg) the widened fov still covers, 0..30 (vr_fov_roll_cover) */
     int   vrSnapTurn;       /* VR: right-stick snap turn in degrees, 0 = smooth turning, else 15..90 in 15s (vr_snap_turn) */
     float vrUiScreenSize;   /* Full VR: 2D interface panel size in %, 100 = 60 deg wide, 50..150 (vr_ui_screen_size) */

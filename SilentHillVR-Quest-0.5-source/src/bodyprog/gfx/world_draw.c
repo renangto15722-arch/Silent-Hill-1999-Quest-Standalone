@@ -2093,9 +2093,15 @@ void func_8003DA9C(e_CharaId charaId, GsCOORDINATE2* boneCoords, s32 arg2, q3_12
          * tolerance of the new spawn, so the head hid anyway. The bone is
          * always current. */
         vcMakeHeroHeadPos(&_hp);
+        /* VR: crouching / kneeling for real lowers the eye well below the
+         * standing head bone - the height check would then fail and draw
+         * Harry's whole body around the eye. Up to 2 m vertically in VR;
+         * the room-entry glide is still caught by the horizontal test. */
+        { extern int VrIk_HandsActive(void);
+          const q19_12 _tolY = VrIk_HandsActive() ? Q12(2.0f) : Q12(0.55f);
         _atEye = (ABS(_vp.vx - _hp.vx) < Q12(0.55f) &&
-                  ABS(_vp.vy - _hp.vy) < Q12(0.55f) &&
-                  ABS(_vp.vz - _hp.vz) < Q12(0.55f)); }
+                  ABS(_vp.vy - _hp.vy) < _tolY &&
+                  ABS(_vp.vz - _hp.vz) < Q12(0.55f)); } }
       g_PcHideHarryFpsBody = (g_PcFpsCam && charaId == Chara_Harry
           && !g_PcFpsSwingHeadShow
           && _atEye

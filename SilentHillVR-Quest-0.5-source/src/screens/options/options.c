@@ -401,12 +401,16 @@ static const s_PcOpt PCOPT_V[] = {
 static const s_PcOpt PCOPT_V2[] = {
     /* World_Scale: >1 = the world looks bigger (vr_tracking.c VrUnitsPerMeter) */
     { "World_Scale",       NULL, "vr_scale",              NULL, 0, NULL, NULL, 1, PCK_SLIDER, &g_PcConfig.vrScale,          NULL, 0.5f, 2.0f, 0.05f },
-    { "Roomscale_Scale",   NULL, "vr_roomscale_scale",    NULL, 0, NULL, NULL, 1, PCK_SLIDER, &g_PcConfig.vrRoomscaleScale, NULL, 0.25f, 4.0f, 0.25f },
     { "Stereo_Depth",      NULL, "vr_stereo_depth",       NULL, 0, NULL, NULL, 1, PCK_SLIDER, &g_PcConfig.vrStereoDepth,    NULL, 0.005f, 0.15f, 0.005f },
     /* Camera Height: raises (+) or lowers (-) the first-person eye, cm (game_main.c FPS eye) */
     { "Camera_Height_cm",  NULL, "vr_camera_height",      NULL, 0, NULL, NULL, 1, PCK_SLIDER, &g_PcConfig.vrCameraHeight,   NULL, -50.0f, 50.0f, 1.0f },
     { "Screen_Width",      NULL, "vr_screen_width",       NULL, 0, NULL, NULL, 1, PCK_SLIDER, &g_PcConfig.vrScreenWidth,    NULL, 0.5f, 8.0f, 0.1f },
     { "Screen_Distance",   NULL, "vr_screen_distance",    NULL, 0, NULL, NULL, 1, PCK_SLIDER, &g_PcConfig.vrScreenDistance, NULL, 0.5f, 10.0f, 0.25f },
+    { "Screen_Height_m",   NULL, "vr_screen_height",      NULL, 0, NULL, NULL, 1, PCK_SLIDER, &g_PcConfig.vrScreenHeight,   NULL, 0.3f, 2.5f, 0.05f },
+    /* Screen_Follow: the cinema screen glides (yaw only) to where the headset looks
+     * (vr_openvr.c VrOvr_ScreenFollowTick); Follow_Lag_s = how slowly */
+    { "Screen_Follow",     &g_PcConfig.vrScreenFollow,     "vr_screen_follow",      VAL_ONOFF, 2, LBL_NOYES, NULL, 1, PCK_INT },
+    { "Follow_Lag_s",      NULL, "vr_screen_follow_s",    NULL, 0, NULL, NULL, 1, PCK_SLIDER, &g_PcConfig.vrScreenFollowS,  NULL, 0.1f, 2.0f, 0.1f },
     /* 2D Screen Size: angular size of the 2D interface panel (subtitles,
      * messages) in Full VR, % of 60 deg wide (vr_full.c) */
     { "2D_Screen_Size",    NULL, "vr_ui_screen_size",     NULL, 0, NULL, NULL, 1, PCK_SLIDER, &g_PcConfig.vrUiScreenSize,   NULL, 50.0f, 150.0f, 5.0f },

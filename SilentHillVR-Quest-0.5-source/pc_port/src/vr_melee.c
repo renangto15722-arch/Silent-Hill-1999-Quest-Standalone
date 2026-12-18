@@ -172,17 +172,25 @@ int VrMelee_BlocksGameHit(s32 weaponAttack)
     return MeleeOf((u8)g_SavegamePtr->equippedWeapon) != NULL && VrInteract_WeaponLive();
 }
 
-static int Hittable(const s_SubCharacter* c)
+/* knocked to the floor (the flag the game's stomp/kick looks for,
+ * player_control.c func_8007F95C). Many enemies shrink or switch off their
+ * collision while down, so the swing keeps the box the enemy had standing:
+ * the last valid one is remembered per slot (BoxRemember) and used, as is,
+ * at the enemy's current position while it is down. */
+static int Knocked(const s_SubCharacter* c)
 {
-    return c->model.charaId != Chara_None && c->health >= Q12(0.0f) && c->collision.state &&
-           !Pc_Pick_IsNoCollide(c);
+    return (c->flags & CharaFlag_Unk2) && c->health > Q12(0.0f);
 }
 
 /* The enemy's collision cylinder (the one func_8008BF84 tests the game's
  * melee against): centre x/z, radius, bottom/top y, world Q12. */
 typedef struct { float x, z, r, y0, y1; } Cyl;
 
-static void CylOf(const s_SubCharacter* c, Cyl* o)
+/* the standing box, relative to the enemy's position */
+typedef struct { int valid; int charaId; float ox, oz, r, y0, y1; } KeptBox;
+static KeptBox s_kept[VR_MELEE_TARGETS];
+
+static void LiveCyl(const s_SubCharacter* c, Cyl* o)
 {
     const q19_12 sc  = Pc_Pick_CollScale(c);
     const q19_12 top = Q12_MULT_PRECISE(c->collision.box.top, sc);
@@ -192,6 +200,59 @@ static void CylOf(const s_SubCharacter* c, Cyl* o)
     o->y1 = (float)(c->position.vy + ((top < bot) ? bot : top));
     o->x  = (float)(c->position.vx + c->collision.shapeOffsets.box.vx);
     o->z  = (float)(c->position.vz + c->collision.shapeOffsets.box.vz);
+}
+
+static KeptBox* KeptOf(const s_SubCharacter* c)
+{
+    const int i = (int)(c - g_SysWork.npcs);
+    return (i >= 0 && i < VR_MELEE_TARGETS) ? &s_kept[i] : NULL;
+}
+
+/* while standing with a real box: remember it (a new enemy in the slot
+ * drops the old one) */
+static void BoxRemember(const s_SubCharacter* c)
+{
+    KeptBox* k = KeptOf(c);
+    Cyl      l;
+    if (!k) return;
+    if (k->charaId != c->model.charaId) { k->valid = 0; k->charaId = c->model.charaId; }
+    if (c->model.charaId == Chara_None || !c->collision.state || Knocked(c)) return;
+    LiveCyl(c, &l);
+    if (l.y1 - l.y0 < 1.0f || l.r < 1.0f) return;
+    k->valid = 1;
+    k->ox = l.x - (float)c->position.vx;
+    k->oz = l.z - (float)c->position.vz;
+    k->r  = l.r;
+    k->y0 = l.y0 - (float)c->position.vy;
+    k->y1 = l.y1 - (float)c->position.vy;
+}
+
+static int KeptUsable(const s_SubCharacter* c)
+{
+    const KeptBox* k = KeptOf(c);
+    return Knocked(c) && k && k->valid && k->charaId == c->model.charaId;
+}
+
+static int Hittable(const s_SubCharacter* c)
+{
+    BoxRemember(c);
+    return c->model.charaId != Chara_None && c->health >= Q12(0.0f) &&
+           (c->collision.state || KeptUsable(c)) && !Pc_Pick_IsNoCollide(c);
+}
+
+static void CylOf(const s_SubCharacter* c, Cyl* o)
+{
+    if (KeptUsable(c))
+    {
+        const KeptBox* k = KeptOf(c);
+        o->x  = (float)c->position.vx + k->ox;
+        o->z  = (float)c->position.vz + k->oz;
+        o->r  = k->r;
+        o->y0 = (float)c->position.vy + k->y0;
+        o->y1 = (float)c->position.vy + k->y1;
+        return;
+    }
+    LiveCyl(c, o);
 }
 
 /* a sphere (world Q12 centre, radius) touches the cylinder */
@@ -483,6 +544,15 @@ void VrMelee_Update(void)
         if (!hit)
             continue;
         inside[i] = 1;
+        if (Knocked(t))
+        {
+            /* keep the contact just above the floor, or the wall/floor ray
+             * check (Reachable) sees the ground in the way */
+            const float floorY = (float)(t->position.vy - Q12(0.05f));
+            if (at[1] > floorY) at[1] = floorY;
+            if (!s_latched[i])
+                VrOvr_Log("[VR-MELEE] contact with knocked chara %d (standing box kept)\n", (int)t->model.charaId);
+        }
 
         for (k = 0; k < 3; k++) dir[k] = kbW[k];
         if (dir[0] == 0.0f && dir[1] == 0.0f && dir[2] == 0.0f)

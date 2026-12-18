@@ -205,6 +205,9 @@ static const QoRowDef s_pageVrComfort[] = {
     { ROW_OPT,   "vr_eye_res",             0, NULL },
     { ROW_OPT,   "vr_screen_width",        0, NULL },
     { ROW_OPT,   "vr_screen_distance",     0, NULL },
+    { ROW_OPT,   "vr_screen_height",       0, NULL },
+    { ROW_OPT,   "vr_screen_follow",       0, NULL },
+    { ROW_OPT,   "vr_screen_follow_s",     0, NULL },
     { ROW_OPT,   "vr_fov_roll_cover",      0, NULL },
     { ROW_OPT,   "vr_grab_radius",         0, NULL },
     { ROW_OPT,   "vr_wheel_size",          0, NULL },
@@ -290,7 +293,6 @@ static const QoRowDef s_pageVrMapHand[] = {
 
 static const QoRowDef s_pageVrStereo[] = {
     { ROW_OPT,   "vr_scale",               0, NULL },
-    { ROW_OPT,   "vr_roomscale_scale",     0, NULL },
     { ROW_OPT,   "vr_stereo_depth",        0, NULL },
     { ROW_OPT,   "vr_stereo_convergence",  0, NULL },
     QO_NAV_ROW,

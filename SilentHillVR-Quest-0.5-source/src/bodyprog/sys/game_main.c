@@ -755,6 +755,15 @@ static void Pc_TpsCamera_Apply(void)
             g_TpsCamYaw += VrTracking_TakeBodyTurn();
         }
 
+        /* VR roomscale: real steps walk Harry, through wall collision and
+         * never off the walkable floor (vr_tracking.c). Called every frame so
+         * it keeps following the neck while it may not move him. */
+        {
+            extern void VrTracking_RoomscaleStep(s_SubCharacter* player, s32 bodyYawQ12, int canMove);
+            VrTracking_RoomscaleStep(&g_SysWork.playerWork.player, g_TpsCamYaw,
+                                     !frozen && g_SysWork.sysState == SysState_Gameplay);
+        }
+
         g_TpsCamYaw = Q12_ANGLE_NORM_U(g_TpsCamYaw + Q12_ANGLE(360.0f));
         /* Tighter clamp on the look-down side so the camera doesn't rise far
          * over Harry's head. */
