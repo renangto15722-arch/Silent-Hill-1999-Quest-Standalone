@@ -196,9 +196,8 @@ s_PcConfig g_PcConfig = {
     .mouseSensitivity        = 1.0f,
     .vrEnabled           = 1,    /* VR head tracking on */
     .vrPositional        = 1,    /* full 6DOF (0 = rotation-only 3DOF) */
-    .vrRoomscale         = 1,    /* roomscale walking in Classic/FPS */
+    .vrRoomscale         = 1,    /* real steps walk Harry (vr_tracking.c roomscale) */
     .vrScale             = 1.0f, /* world scale: >1 = the world looks bigger */
-    .vrRoomscaleScale    = 1.0f, /* roomscale step amplification */
     .vrTrackCutscenes    = 1,    /* keep positional tracking in cutscenes */
     .vrStereoDepth       = 0.032f, /* stereo half-IPD (meters) */
     .vrStereoConv        = 0.0f,   /* stereo convergence (pixels) */
@@ -1332,13 +1331,6 @@ void PcConfig_Load(const char* path)
             if (v < 0.25f) v = 0.25f;
             if (v > 4.0f)  v = 4.0f;
             g_PcConfig.vrScale = v;
-        }
-        else if (strcmp(key, "vr_roomscale_scale") == 0)
-        {
-            float v = (float)atof(value);
-            if (v < 0.25f) v = 0.25f;
-            if (v > 4.0f)  v = 4.0f;
-            g_PcConfig.vrRoomscaleScale = v;
         }
         else if (strcmp(key, "vr_track_cutscenes") == 0)
         {

@@ -293,7 +293,6 @@ static const QoRowDef s_pageVrMapHand[] = {
 
 static const QoRowDef s_pageVrStereo[] = {
     { ROW_OPT,   "vr_scale",               0, NULL },
-    { ROW_OPT,   "vr_roomscale_scale",     0, NULL },
     { ROW_OPT,   "vr_stereo_depth",        0, NULL },
     { ROW_OPT,   "vr_stereo_convergence",  0, NULL },
     QO_NAV_ROW,

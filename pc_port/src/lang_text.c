@@ -2110,6 +2110,28 @@ void Pc_LangPatchMapMessages(int mapIdx, void* ovl, unsigned int ovlSize)
         return;
     }
 
+    /* USA disc + language pack: the caller hands us g_OvlDynamic without a
+     * queue drain, so the overlay can still be half-read and the table walk
+     * below stops early (map1_s02 counted 39 of 48: message 41, the valve
+     * "~S3" prompt, came out empty and its 3 options played as plain pages).
+     * Read the overlay off the disc image instead, like UsaPatchMapMessages. */
+    if (g_GameRegion == Region_USA && mapIdx >= 0 && mapIdx < 45)
+    {
+        static int     s_DiscReread = 0;
+        unsigned int   discSize     = (unsigned int)g_FileTable[FILE_VIN_MAP0_S00_BIN + mapIdx].blockCount << 8;
+        unsigned char* disc;
+
+        if (!s_DiscReread && discSize >= 0x40 &&
+            (disc = Pc_LangReadDiscFile(g_FileTable[FILE_VIN_MAP0_S00_BIN + mapIdx].startSector, discSize)) != NULL)
+        {
+            s_DiscReread = 1;
+            Pc_LangPatchMapMessages(mapIdx, disc, discSize);
+            s_DiscReread = 0;
+            free(disc);
+            return;
+        }
+    }
+
     /* English on a Japanese disc installs no story text either, so the
      * compiled US MAP_MESSAGES stand. */
     isJpn = (g_GameRegion == Region_JPN && g_PcConfig.jpLanguage != JP_LANG_ENGLISH);

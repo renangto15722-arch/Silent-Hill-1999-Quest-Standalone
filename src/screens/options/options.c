@@ -401,7 +401,6 @@ static const s_PcOpt PCOPT_V[] = {
 static const s_PcOpt PCOPT_V2[] = {
     /* World_Scale: >1 = the world looks bigger (vr_tracking.c VrUnitsPerMeter) */
     { "World_Scale",       NULL, "vr_scale",              NULL, 0, NULL, NULL, 1, PCK_SLIDER, &g_PcConfig.vrScale,          NULL, 0.5f, 2.0f, 0.05f },
-    { "Roomscale_Scale",   NULL, "vr_roomscale_scale",    NULL, 0, NULL, NULL, 1, PCK_SLIDER, &g_PcConfig.vrRoomscaleScale, NULL, 0.25f, 4.0f, 0.25f },
     { "Stereo_Depth",      NULL, "vr_stereo_depth",       NULL, 0, NULL, NULL, 1, PCK_SLIDER, &g_PcConfig.vrStereoDepth,    NULL, 0.005f, 0.15f, 0.005f },
     /* Camera Height: raises (+) or lowers (-) the first-person eye, cm (game_main.c FPS eye) */
     { "Camera_Height_cm",  NULL, "vr_camera_height",      NULL, 0, NULL, NULL, 1, PCK_SLIDER, &g_PcConfig.vrCameraHeight,   NULL, -50.0f, 50.0f, 1.0f },

@@ -11,12 +11,11 @@
 
  CONFIG KEYS (config.cfg, live-adjustable, auto-saved):
    vr_enabled, vr_positional, vr_roomscale,
-   vr_scale, vr_roomscale_scale, vr_track_cutscenes
+   vr_scale, vr_track_cutscenes
 
  HOTKEYS (game window focused):
    NUMPAD 1 - toggle VR tracking            NUMPAD 2 - recenter
-   NUMPAD 3 - toggle roomscale              NUMPAD 4 - toggle 3DOF mode
-   NUMPAD 7/8 - positional scale -/+        NUMPAD 5/6 - roomscale scale -/+
+   NUMPAD 4 - toggle 3DOF mode              NUMPAD 7/8 - world scale -/+
 =============================================================================
 */
 
@@ -25,6 +24,7 @@
 #include "control_style.h" /* g_ControlStyle */
 #include "pc_config.h"     /* g_PcConfig - the VR options live here */
 #include "bodyprog/math/fixed_point.h"
+#include "bodyprog/collision/collision.h" /* roomscale: wall sweep + floor probe */
 #include "libgte.h"
 
 #include <math.h>
@@ -46,7 +46,6 @@ extern void PcConfig_SaveKeyValue(const char* cfgKey, const char* cfgValue);
 #define VR_UNITS_PER_METER 4096
 #define VR_READ_INTERVAL_MS 8
 #define VR_MAX_OFFSET_METERS 1.5f
-#define VR_ROOMSCALE_MAX_STEP 0.25f
 #define VR_SCALE_STEP 0.25f       /* hotkey increment for the scale values */
 
 /* Position axis mapping - CONFIRMED by in-game testing, don't touch! */
@@ -90,10 +89,6 @@ void VrTracking_GetAppliedAngles(float* pitch, float* yaw)
     *yaw   = s_appliedYaw;
 }
 
-/* Roomscale signs (Classic confirmed; FPS eye rides root - same sign) */
-#define VR_ROOMSCALE_SIGN     (+1)
-#define VR_ROOMSCALE_SIGN_FPS (+1)
-
 /* PLAYSPACE MAPPING - LIVE CALIBRATION MODE (v2.8)
  * Root cause of the recurring axis crossings: the SteamVR playspace is
  * calibrated rotated vs the actual facing direction, and the old SWAP_XZ
@@ -123,10 +118,11 @@ static int    s_lastCamPlayerYaw;
 static int    s_lastCamValid = 0;
 static float  s_headPos[3]  = {0, 0, 0};
 static float  s_headRot[3]  = {0, 0, 0};
-static float  s_prevPos[3]  = {0, 0, 0};
-static int    s_havePrev    = 0;
-static int    s_newSample   = 0;
 static double s_lastStamp   = 0.0;
+
+/* Roomscale (VrTracking_RoomscaleStep): the neck pivot last frame, tracking m */
+static float  s_rsNeck[3]   = {0, 0, 0};
+static int    s_rsHaveNeck  = 0;
 
 /* Playspace mapping combo: bit0 = rotation sign, bit1 = X sign, bit2 = Z sign
  * (cycled live with NUMPAD . - see VR_MAPPING_COMBO_DEFAULT) */
@@ -168,9 +164,7 @@ static void VrRecenter(void)
     s_originRot[2] = 0.0f;
     s_bodyYawXfer  = 0.0f;   /* head straight ahead of the body again */
     s_haveOrigin = 1;
-    s_prevPos[0] = s_headPos[0];
-    s_prevPos[1] = s_headPos[1];
-    s_prevPos[2] = s_headPos[2];
+    s_rsHaveNeck = 0;        /* roomscale restarts from here, no jump */
     printf("[VR] recentered\n");
 }
 
@@ -200,15 +194,12 @@ static float VrAdjustScale(float v, int dir)
 
 static void VrPollHotkeys(void)
 {
-    static int p1=0,p2=0,p3=0,p4=0,p5=0,p6=0,p7=0,p8=0;
+    static int p1=0,p2=0,p4=0,p7=0,p8=0;
 
     const Uint8* ks = SDL_GetKeyboardState(NULL);
     int n1 = ks[SDL_SCANCODE_KP_1] != 0;
     int n2 = ks[SDL_SCANCODE_KP_2] != 0;
-    int n3 = ks[SDL_SCANCODE_KP_3] != 0;
     int n4 = ks[SDL_SCANCODE_KP_4] != 0;
-    int n5 = ks[SDL_SCANCODE_KP_5] != 0;
-    int n6 = ks[SDL_SCANCODE_KP_6] != 0;
     int n7 = ks[SDL_SCANCODE_KP_7] != 0;
     int n8 = ks[SDL_SCANCODE_KP_8] != 0;
 
@@ -219,12 +210,6 @@ static void VrPollHotkeys(void)
         printf("[VR] tracking %s\n", g_PcConfig.vrEnabled ? "ON" : "OFF");
     }
     if (n2 && !p2) { VrRecenter(); }
-    if (n3 && !p3)
-    {
-        g_PcConfig.vrRoomscale = !g_PcConfig.vrRoomscale;
-        VrSaveInt("vr_roomscale", g_PcConfig.vrRoomscale);
-        printf("[VR] roomscale %s\n", g_PcConfig.vrRoomscale ? "ON" : "OFF");
-    }
     if (n4 && !p4)
     {
         g_PcConfig.vrPositional = !g_PcConfig.vrPositional;
@@ -242,18 +227,6 @@ static void VrPollHotkeys(void)
         g_PcConfig.vrScale = VrAdjustScale(g_PcConfig.vrScale, +1);
         VrSaveFloat("vr_scale", g_PcConfig.vrScale);
         printf("[VR] world scale %.2f\n", (double)g_PcConfig.vrScale);
-    }
-    if (n5 && !p5)
-    {
-        g_PcConfig.vrRoomscaleScale = VrAdjustScale(g_PcConfig.vrRoomscaleScale, -1);
-        VrSaveFloat("vr_roomscale_scale", g_PcConfig.vrRoomscaleScale);
-        printf("[VR] roomscale scale %.2f\n", (double)g_PcConfig.vrRoomscaleScale);
-    }
-    if (n6 && !p6)
-    {
-        g_PcConfig.vrRoomscaleScale = VrAdjustScale(g_PcConfig.vrRoomscaleScale, +1);
-        VrSaveFloat("vr_roomscale_scale", g_PcConfig.vrRoomscaleScale);
-        printf("[VR] roomscale scale %.2f\n", (double)g_PcConfig.vrRoomscaleScale);
     }
 
     /* NUMPAD + / - : stereo depth (half-IPD) up/down */
@@ -294,7 +267,7 @@ static void VrPollHotkeys(void)
         pDot = nDot;
     }
 
-    p1=n1; p2=n2; p3=n3; p4=n4; p5=n5; p6=n6; p7=n7; p8=n8;
+    p1=n1; p2=n2; p4=n4; p7=n7; p8=n8;
 }
 
 /* Alternating-eye stereo (pc_port/src/vr_openvr.c): which eye this frame
@@ -320,8 +293,6 @@ static void VrReadBridge(void)
 {
     static Uint32 lastRead = 0;
     Uint32 now = SDL_GetTicks();
-
-    s_newSample = 0;
 
     /* The system recenter (Quest button held): the space changed under us.
      * A few frames later - the poses are then in the new space - take the
@@ -352,18 +323,12 @@ static void VrReadBridge(void)
         float p[3], r[3];
         if (VrOvr_GetHeadPose(p, r))
         {
-            s_prevPos[0] = s_headPos[0];
-            s_prevPos[1] = s_headPos[1];
-            s_prevPos[2] = s_headPos[2];
-            if (s_haveOrigin) { s_havePrev = 1; }
-
             s_headPos[0] = p[0];
             s_headPos[1] = p[1];
             s_headPos[2] = p[2];
             s_headRot[0] = r[0];
             s_headRot[1] = r[1];
             s_headRot[2] = r[2];
-            s_newSample  = 1;
 
             if (!s_haveOrigin)
             {
@@ -405,18 +370,12 @@ static void VrReadBridge(void)
     }
     s_lastStamp = stamp;
 
-    s_prevPos[0] = s_headPos[0];
-    s_prevPos[1] = s_headPos[1];
-    s_prevPos[2] = s_headPos[2];
-    if (s_haveOrigin) { s_havePrev = 1; }
-
     s_headPos[0] = x;
     s_headPos[1] = y;
     s_headPos[2] = z;
     s_headRot[0] = pitch;
     s_headRot[1] = yaw;
     s_headRot[2] = roll;
-    s_newSample  = 1;
 
     if (!s_haveOrigin)
     {
@@ -580,15 +539,15 @@ int VrTracking_UiInWorld(void)
     }
 }
 
+int VrTracking_HeadCamActive(void);
+
 static int VrRoomscaleActive(void)
 {
-    /* Roomscale drives the PLAYER - correct where the eye follows Harry's
-     * root without smoothing: Classic + FPS. TPS/OTS lerp their orbit and
-     * use the camera-offset path instead. Always paused in cutscenes. */
+    /* Roomscale walks HARRY with your real steps (VrTracking_RoomscaleStep);
+     * the head camera then carries the view, so the camera's own X/Z offset
+     * is left out. Needs the headset camera and 6DOF; paused in cutscenes. */
     return g_PcConfig.vrRoomscale && g_PcConfig.vrPositional &&
-           !VrCutsceneActive() &&
-           (g_ControlStyle == ControlStyle_Classic ||
-            g_ControlStyle == ControlStyle_Fps);
+           VrTracking_HeadCamActive() && !VrCutsceneActive();
 }
 
 static float VrUnitsPerMeter(void)
@@ -846,17 +805,183 @@ int VrTracking_TakeBodyTurn(void)
  * rel above, Q12 angle), which player_control.c adds to the movement heading
  * offset - the body still follows the head past the fixed deadzone.
  * 0 with Body, or when the head does not drive the view (cutscene, menus). */
-int VrTracking_MoveYawOffset(void)
+/* The head's yaw off the body (the rel above), Q12 angle; 0 without an origin. */
+static int VrTracking_HeadRelYawQ12(void)
 {
     float rel;
 
-    if (!g_PcConfig.vrMoveDir || !VrTracking_HeadCamActive() || !s_haveOrigin || VrCutsceneActive() ||
-        VrTracking_GetUiContext() != 0)
+    if (!s_haveOrigin)
         return 0;
     rel = VR_SIGN_YAW * (s_headRot[1] - s_originRot[1]) - s_bodyYawXfer;
     while (rel >  3.14159265f) rel -= 6.28318531f;
     while (rel < -3.14159265f) rel += 6.28318531f;
     return (int)lrintf(rel * (4096.0f / 6.28318531f));
+}
+
+int VrTracking_MoveYawOffset(void)
+{
+    if (!g_PcConfig.vrMoveDir || !VrTracking_HeadCamActive() || !s_haveOrigin || VrCutsceneActive() ||
+        VrTracking_GetUiContext() != 0)
+        return 0;
+    return VrTracking_HeadRelYawQ12();
+}
+
+/* ---- ROOMSCALE -----------------------------------------------------------
+ * Real steps walk Harry. Called once per gameplay frame from the camera
+ * (game_main.c, right after the body turn), with the body's base yaw.
+ *
+ * 1. NECK, not headset: the headset sits ~8 cm ahead of and ~7.5 cm above
+ *    the neck pivot, so turning or nodding the head swings it around without
+ *    the body moving. Following the headset made every head turn shove Harry
+ *    sideways. The neck point (headset minus that offset, rotated by the
+ *    head) only moves when the body does.
+ * 2. Direction: the step is split into the head's own forward/right and laid
+ *    along the VIEW's forward/right in the game (body yaw + the head's angle
+ *    off the body, the same one Walk_Direction = Head steers with), so a
+ *    step forward goes where you look at any recenter facing or body turn.
+ * 3. Limits: the step goes through Collision_WallDetect (the sweep the
+ *    game's own walking uses - walls slide, nothing tunnels), then the floor
+ *    at the new spot is checked: no floor (map edge / void, ground type 0)
+ *    or a drop deeper than a step, and the move is dropped. Harry stays on
+ *    the walkable map; the real step that was refused is simply not taken. */
+#define VR_RS_NECK_FWD   0.0805f  /* m, headset ahead of the neck pivot */
+#define VR_RS_NECK_UP    0.075f   /* m, headset above the neck pivot */
+#define VR_RS_MAX_STEP   0.25f    /* m per frame; more = tracking jump, ignored */
+#define VR_RS_EDGE_LOOK  Q12(0.25f) /* also probe this far past the new spot */
+#define VR_RS_MAX_DROP   Q12(0.60f) /* deeper than this under the new spot = edge */
+
+/* [VR-RS] once a second while you step: how far Harry was walked, how much
+ * a wall or the edge limit took away, where he is and where the view looks */
+static float  s_rsLogMoved, s_rsLogWall;
+static int    s_rsLogEdge;
+static Uint32 s_rsLogMs;
+
+static void VrRsLog(const s_SubCharacter* player, float psi)
+{
+    extern void VrOvr_Log(const char* fmt, ...);
+    const Uint32 now = SDL_GetTicks();
+
+    if (now - s_rsLogMs < 1000)
+        return;
+    s_rsLogMs = now;
+    if (s_rsLogMoved == 0.0f && s_rsLogWall == 0.0f && s_rsLogEdge == 0)
+        return;
+    VrOvr_Log("[VR-RS] walked %.2f m, wall took %.2f m, edge stops %d | harry %.2f %.2f view yaw %.0f"
+              " | head %.3f %.3f yaw %.0f pitch %.0f neck %.3f %.3f\n",
+              (double)s_rsLogMoved, (double)s_rsLogWall, s_rsLogEdge,
+              player->position.vx / 4096.0, player->position.vz / 4096.0,
+              (double)(psi * (180.0f / 3.14159265f)),
+              (double)s_headPos[0], (double)s_headPos[2],
+              (double)(s_headRot[1] * (180.0f / 3.14159265f)), (double)(s_headRot[0] * (180.0f / 3.14159265f)),
+              (double)s_rsNeck[0], (double)s_rsNeck[2]);
+    s_rsLogMoved = s_rsLogWall = 0.0f;
+    s_rsLogEdge  = 0;
+}
+
+static int VrRsFloorOk(q19_12 x, q19_12 z, q19_12 curGround)
+{
+    s_CollisionSurface surf;
+
+    Collision_SurfaceGet(&surf, x, z);
+    if (surf.groundType == GroundType_Default)
+        return 0;                              /* no collision data: void */
+    if (surf.groundHeight - curGround > VR_RS_MAX_DROP)
+        return 0;                              /* PSX +Y is down: a drop */
+    return 1;
+}
+
+void VrTracking_RoomscaleStep(s_SubCharacter* player, s32 bodyYawQ12, int canMove)
+{
+    float h[3] = { 0.0f, VR_RS_NECK_UP, -VR_RS_NECK_FWD };   /* head frame: x right, y up, z back */
+    float eye[3], neck[3], dx, dz, th, a, b, psi, upm;
+    VECTOR3 wish;
+    s_CollisionResult coll;
+    q19_12 nx, nz, len;
+
+    static Uint32 s_lastCallMs = 0;
+    const Uint32  nowMs        = SDL_GetTicks();
+
+    /* not called for a while (a cutscene runs its own camera): start over
+     * from wherever the neck is now instead of taking that walk at once */
+    if (nowMs - s_lastCallMs > 200)
+        s_rsHaveNeck = 0;
+    s_lastCallMs = nowMs;
+
+    if (player == NULL || !s_haveOrigin)
+    {
+        s_rsHaveNeck = 0;
+        return;
+    }
+
+    FrzFromHead(s_headRot, h, eye);
+    neck[0] = s_headPos[0] - eye[0];
+    neck[1] = s_headPos[1] - eye[1];
+    neck[2] = s_headPos[2] - eye[2];
+
+    dx = neck[0] - s_rsNeck[0];
+    dz = neck[2] - s_rsNeck[2];
+    s_rsNeck[0] = neck[0];
+    s_rsNeck[1] = neck[1];
+    s_rsNeck[2] = neck[2];
+
+    /* track the neck every frame, so nothing piles up while it is paused */
+    if (!s_rsHaveNeck)
+    {
+        s_rsHaveNeck = 1;
+        return;
+    }
+    if (!canMove || !VrRoomscaleActive() || VrTracking_GetUiContext() != 0)
+        return;
+    if (fabsf(dx) > VR_RS_MAX_STEP || fabsf(dz) > VR_RS_MAX_STEP)
+        return;
+
+    /* the step in the head's yaw frame (tracking: forward = -z, right = +x
+     * rotated by the yaw) ... */
+    th = s_headRot[1];
+    a  = -dx * sinf(th) - dz * cosf(th);    /* forward, m */
+    b  =  dx * cosf(th) - dz * sinf(th);    /* right, m */
+
+    /* ... laid along the view in the game (forward = (sin, cos), right =
+     * (cos, -sin) in x/z) */
+    psi = (float)(bodyYawQ12 + VrTracking_HeadRelYawQ12()) * (6.28318531f / 4096.0f);
+    upm = VrUnitsPerMeter();
+    wish.vx = (s32)lrintf((a * sinf(psi) + b * cosf(psi)) * upm);
+    wish.vy = 0;
+    wish.vz = (s32)lrintf((a * cosf(psi) - b * sinf(psi)) * upm);
+    VrRsLog(player, psi);
+    if (wish.vx == 0 && wish.vz == 0)
+        return;
+
+    memset(&coll, 0, sizeof(coll));
+    coll.ceilingHeight       = 0xFFFF0000;
+    coll.surface.groundHeight = player->position.vy;
+    Collision_WallDetect(&coll, &wish, player);
+    {
+        const float wishM = sqrtf((float)wish.vx * wish.vx + (float)wish.vz * wish.vz) / upm;
+        const float gotM  = sqrtf((float)coll.offset.vx * coll.offset.vx +
+                                  (float)coll.offset.vz * coll.offset.vz) / upm;
+        if (wishM > gotM)
+            s_rsLogWall += wishM - gotM;
+    }
+    if (coll.offset.vx == 0 && coll.offset.vz == 0)
+        return;
+
+    nx  = player->position.vx + coll.offset.vx;
+    nz  = player->position.vz + coll.offset.vz;
+    len = SquareRoot0(SQUARE(coll.offset.vx) + SQUARE(coll.offset.vz));
+    if (!VrRsFloorOk(nx, nz, player->position.vy) ||
+        (len > 0 &&
+         !VrRsFloorOk(nx + (s32)((s64)coll.offset.vx * VR_RS_EDGE_LOOK / len),
+                      nz + (s32)((s64)coll.offset.vz * VR_RS_EDGE_LOOK / len),
+                      player->position.vy)))
+    {
+        s_rsLogEdge++;
+        return;
+    }
+
+    player->position.vx = nx;
+    player->position.vz = nz;
+    s_rsLogMoved += (float)len / upm;
 }
 
 /* Snap turn step in degrees while a headset is in use (VR_Tuning menu,
@@ -1043,36 +1168,6 @@ static void VrBridgeToCamSpace(float dx, float dy, float dz, float unitsPerMeter
     *lz = (s32)(sz * rz * unitsPerMeter);
 }
 
-/* ---- roomscale --------------------------------------------------------- */
-
-static void VrApplyRoomscale(const MATRIX* camMat)
-{
-    if (!VrRoomscaleActive() || !s_newSample || !s_havePrev)
-    {
-        return;
-    }
-
-    float dx = (s_headPos[0] - s_prevPos[0]) * g_PcConfig.vrRoomscaleScale;
-    float dz = (s_headPos[2] - s_prevPos[2]) * g_PcConfig.vrRoomscaleScale;
-
-    if (dx >  VR_ROOMSCALE_MAX_STEP) dx =  VR_ROOMSCALE_MAX_STEP;
-    if (dx < -VR_ROOMSCALE_MAX_STEP) dx = -VR_ROOMSCALE_MAX_STEP;
-    if (dz >  VR_ROOMSCALE_MAX_STEP) dz =  VR_ROOMSCALE_MAX_STEP;
-    if (dz < -VR_ROOMSCALE_MAX_STEP) dz = -VR_ROOMSCALE_MAX_STEP;
-
-    s32 lx, ly, lz;
-    VrBridgeToCamSpace(dx, 0.0f, dz, VrUnitsPerMeter(), &lx, &ly, &lz);
-
-    s32 wx, wy, wz;
-    VrCamToWorld(camMat, lx, 0, lz, &wx, &wy, &wz);
-
-    s32 sgn = (g_ControlStyle == ControlStyle_Fps) ? VR_ROOMSCALE_SIGN_FPS
-                                                   : VR_ROOMSCALE_SIGN;
-
-    g_SysWork.playerWork.player.position.vx += sgn * wx;
-    g_SysWork.playerWork.player.position.vz += sgn * wz;
-}
-
 /* ---- rotation ----------------------------------------------------------- */
 
 static void VrApplyRotation(MATRIX* camMat)
@@ -1145,9 +1240,8 @@ void VrApplyHeadOffset(MATRIX* camMat)
         printf("[VR] head tracking v3.0-exp (alternating-eye stereo scaffold)\n");
         printf("[VR]   vr_enabled=%d vr_positional=%d vr_roomscale=%d\n",
                g_PcConfig.vrEnabled, g_PcConfig.vrPositional, g_PcConfig.vrRoomscale);
-        printf("[VR]   vr_scale=%.2f vr_roomscale_scale=%.2f vr_track_cutscenes=%d\n",
-               (double)g_PcConfig.vrScale, (double)g_PcConfig.vrRoomscaleScale,
-               g_PcConfig.vrTrackCutscenes);
+        printf("[VR]   vr_scale=%.2f vr_track_cutscenes=%d\n",
+               (double)g_PcConfig.vrScale, g_PcConfig.vrTrackCutscenes);
         bannerShown = 1;
     }
 
@@ -1254,13 +1348,6 @@ void VrApplyHeadOffset(MATRIX* camMat)
         VrFlattenCameraPitch(camMat);
         VrApplyRotation(camMat);
     }
-
-    /* ROOMSCALE - applied AFTER head rotation so real-world steps map
-     * through the matrix INCLUDING your head yaw. Applied before, steps
-     * were correct only at the recenter facing and skewed as you turned
-     * (the same class of bug positional tracking had). */
-    if (s_gpuStereo)
-        VrApplyRoomscale(camMat);
 
     /* STEREO EYE OFFSET - applied AFTER head rotation so the offset
      * rides the ROLLED camera-right (your true inter-eye axis). Applied

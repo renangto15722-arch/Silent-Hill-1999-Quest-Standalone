@@ -362,9 +362,8 @@ typedef struct {
     /* --- VR head tracking (pc_port/src/vr_tracking.c) --- */
     int   vrEnabled;        /* master VR tracking switch (config key: vr_enabled) */
     int   vrPositional;     /* 0 = 3DOF (rotation only) (config key: vr_positional) */
-    int   vrRoomscale;      /* roomscale walking in Classic/FPS (config key: vr_roomscale) */
+    int   vrRoomscale;      /* real steps walk Harry, with collision and an edge limit (config key: vr_roomscale) */
     float vrScale;          /* World_Scale: >1 = the world looks bigger, 0.5..2.0 (config key: vr_scale) */
-    float vrRoomscaleScale; /* roomscale step amplification 0.25..4.0 (config key: vr_roomscale_scale) */
     int   vrTrackCutscenes; /* positional tracking during cutscenes (config key: vr_track_cutscenes) */
     float vrStereoDepth;    /* stereo half-IPD in meters, 0.005..0.15 (config key: vr_stereo_depth) */
     float vrStereoConv;     /* stereo convergence in pixels, -100..100 (config key: vr_stereo_convergence) */
