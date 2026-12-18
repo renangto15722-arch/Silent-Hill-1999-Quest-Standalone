@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5
+
+### New
+- **PC VR version** with a Windows installer (OpenXR or SteamVR). Same features as the Quest.
+
+### Fixed
+- **Pipe valve puzzle:** the Turn left / Turn right / Stop choices show up again, so you are no longer stuck there.
+- Small cleanups in the default settings.
+
+### Not fully tested yet
+- **New roomscale:** walking in your room follows your neck instead of the headset, so turning your head no longer moves you, and walls stop you. The old `Roomscale_Scale` setting is gone.
+- **Cinema screen can follow your head** sideways, smoothly (`Screen_Follow`, `Follow_Lag_s`), and its height can be set (`Screen_Height_m`).
+- **Knocked-down monsters** can still be hit with melee weapons (they keep their hit box while on the floor).
+- Harry's body no longer shows up when you crouch for real.
+
 ## 0.4
 
 ### New
